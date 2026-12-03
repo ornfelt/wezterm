@@ -42,6 +42,7 @@ mod tls;
 mod units;
 mod unix;
 mod version;
+mod whip_cursor;
 pub mod window;
 mod wsl;
 
@@ -63,6 +64,7 @@ pub use tls::*;
 pub use units::*;
 pub use unix::*;
 pub use version::*;
+pub use whip_cursor::*;
 pub use wsl::*;
 
 type ErrorCallback = fn(&str);

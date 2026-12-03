@@ -151,6 +151,15 @@ void main() {
       color.a = colorMask.a;
     }
     color = apply_hsv(color, foreground_text_hsb);
+  } else if (o_has_color == 5.0) {
+    // as 0.0, for a glyph the whip cursor has turned or scaled:
+    // sampled smoothly so that its edges do not stair-step
+    colorMask = texture(atlas_linear_sampler, o_tex);
+    color = fg_color;
+    if (!subpixel_aa) {
+      color.a = colorMask.a;
+    }
+    color = apply_hsv(color, foreground_text_hsb);
   }
 
   color = apply_hsv(color, o_hsv);

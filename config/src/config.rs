@@ -24,7 +24,7 @@ use crate::{
     default_config_with_overrides_applied, default_one_point_oh, default_one_point_oh_f64,
     default_true, default_win32_acrylic_accent_color, CellWidth, GpuInfo,
     IntegratedTitleButtonColor, KeyMapPreference, LoadedConfig, MouseEventTriggerMods, RgbaColor,
-    SerialDomain, SmearCursor, SystemBackdrop, WebGpuPowerPreference, CONFIG_DIRS,
+    SerialDomain, SmearCursor, SystemBackdrop, WebGpuPowerPreference, WhipCursor, CONFIG_DIRS,
     CONFIG_FILE_OVERRIDE, CONFIG_OVERRIDES, CONFIG_SKIP, HOME_DIR,
 };
 use anyhow::Context;
@@ -662,6 +662,12 @@ pub struct Config {
     /// Disabled by default; see SmearCursor for the available knobs.
     #[dynamic(default)]
     pub smear_cursor: SmearCursor,
+
+    /// OpenWhip style whip that hangs from the mouse pointer, brought out and
+    /// put away with the ToggleWhipCursor key assignment; see WhipCursor for
+    /// how it looks and behaves.
+    #[dynamic(default)]
+    pub whip_cursor: WhipCursor,
 
     #[dynamic(default)]
     pub text_min_contrast_ratio: Option<f32>,

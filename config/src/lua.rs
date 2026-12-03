@@ -327,6 +327,9 @@ end
         // binary understands the `smear_cursor` config option; on stock builds the
         // lookup just yields nil.
         wezterm_mod.set("has_smear_cursor", true)?;
+        // Likewise for the `whip_cursor` config option and the
+        // ToggleWhipCursor key assignment
+        wezterm_mod.set("has_whip_cursor", true)?;
         wezterm_mod.set("target_triple", crate::wezterm_target_triple())?;
         wezterm_mod.set("version", crate::wezterm_version())?;
         wezterm_mod.set("home_dir", crate::HOME_DIR.to_str())?;

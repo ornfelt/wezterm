@@ -19,6 +19,8 @@ impl crate::TermWindow {
         // If nothing on screen needs animating, then we can avoid
         // invalidating as frequently
         *self.has_animation.borrow_mut() = None;
+        // Move the whip along once per frame, ahead of any paint pass
+        self.update_whip(Instant::now());
         // Start with the assumption that we should allow images to render
         self.allow_images = AllowImage::Yes;
 
@@ -117,8 +119,10 @@ impl crate::TermWindow {
 
         // If self.has_animation is some, then the last render detected
         // image attachments with multiple frames, so we also need to
-        // invalidate the viewport when the next frame is due
-        if self.focused.is_some() {
+        // invalidate the viewport when the next frame is due. The whip is
+        // animated even without the focus, since the mouse can wave it
+        // about over an unfocused window.
+        if self.focused.is_some() || self.whip_wants_frames() {
             if let Some(next_due) = *self.has_animation.borrow() {
                 let prior = self.scheduled_animation.borrow_mut().take();
                 match prior {
@@ -276,6 +280,7 @@ impl crate::TermWindow {
             .context("paint_window_borders")?;
         drop(layers);
         self.paint_modal().context("paint_modal")?;
+        self.paint_whip().context("paint_whip")?;
 
         Ok(())
     }

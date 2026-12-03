@@ -35,6 +35,10 @@ const IS_SOLID_COLOR: f32 = 3.0;
 // Grayscale poly quad for non-aa text render layers
 const IS_GRAY_SCALE: f32 = 4.0;
 
+// like 0.0, for a glyph the whip cursor has turned or scaled:
+// sampled smoothly so that its edges do not stair-step
+const IS_MOVED_GLYPH: f32 = 5.0;
+
 struct ShaderUniform {
   foreground_text_hsb: vec3<f32>,
   milliseconds: u32,
@@ -115,6 +119,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // and we need to tint with the fg_color
     color = in.fg_color;
     color.a = nearest_tex.a;
+    hsv *= uniforms.foreground_text_hsb;
+  } else if in.has_color == IS_MOVED_GLYPH {
+    // as IS_GLYPH, sampled smoothly
+    color = in.fg_color;
+    color.a = linear_tex.a;
     hsv *= uniforms.foreground_text_hsb;
   }
 

@@ -85,9 +85,14 @@ mod selection;
 mod smearcursor;
 pub mod spawn;
 pub mod webgpu;
+mod whipcursor;
+mod whipdraw;
+mod whiphit;
 use crate::spawn::SpawnWhere;
 use prevcursor::PrevCursorPos;
 use smearcursor::SmearCursorState;
+use whipcursor::WhipCursorState;
+use whiphit::HitField;
 
 const ATLAS_SIZE: usize = 128;
 
@@ -408,6 +413,14 @@ pub struct TermWindow {
     current_mouse_event: Option<MouseEvent>,
     prev_cursor: PrevCursorPos,
     smear_cursor: RefCell<SmearCursorState>,
+    /// The whip that ToggleWhipCursor brings out, and what its hits set off
+    whip_cursor: RefCell<WhipCursorState>,
+    whip_hits: RefCell<HitField>,
+    /// The time the whip was last advanced to; every paint pass of a frame
+    /// draws the whip and its hits as of this time
+    whip_frame: Option<Instant>,
+    /// The whip took the last left press, so it takes the release too
+    whip_swallowed_left: bool,
     last_scroll_info: RenderableDimensions,
 
     tab_state: RefCell<HashMap<TabId, TabState>>,
@@ -728,6 +741,10 @@ impl TermWindow {
             current_modifier_and_leds: Default::default(),
             prev_cursor: PrevCursorPos::new(),
             smear_cursor: RefCell::new(SmearCursorState::new()),
+            whip_cursor: RefCell::new(WhipCursorState::new()),
+            whip_hits: RefCell::new(HitField::new()),
+            whip_frame: None,
+            whip_swallowed_left: false,
             last_scroll_info: RenderableDimensions::default(),
             tab_state: RefCell::new(HashMap::new()),
             pane_state: RefCell::new(HashMap::new()),
@@ -2782,6 +2799,7 @@ impl TermWindow {
             ScrollToBottom => self.scroll_to_bottom(pane),
             ShowTabNavigator => self.show_tab_navigator(),
             ShowDebugOverlay => self.show_debug_overlay(),
+            ToggleWhipCursor => self.toggle_whip_cursor(),
             ShowLauncher => self.show_launcher(),
             ShowLauncherArgs(args) => {
                 let title = args.title.clone().unwrap_or("Launcher".to_string());

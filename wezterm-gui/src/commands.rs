@@ -698,6 +698,16 @@ pub fn derive_command_from_key_assignment(action: &KeyAssignment) -> Option<Comm
             menubar: &["Window"],
             icon: None,
         },
+        ToggleWhipCursor => CommandDef {
+            brief: "Toggle whip cursor".into(),
+            doc: "Brings out a whip that follows the mouse pointer and cracks on \
+                  left click, or puts it away again"
+                .into(),
+            keys: vec![],
+            args: &[ArgType::ActiveWindow],
+            menubar: &[],
+            icon: None,
+        },
         SetWindowLevel(WindowLevel::AlwaysOnTop) => CommandDef {
             brief: "Always on Top".into(),
             doc: "Set the window level to be on top of other windows.".into(),

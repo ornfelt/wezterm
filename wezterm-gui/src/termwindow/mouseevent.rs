@@ -58,7 +58,16 @@ impl super::TermWindow {
         }
     }
 
-    pub fn mouse_event_impl(&mut self, event: MouseEvent, context: &dyn WindowOps) {
+    pub fn mouse_event_impl(&mut self, mut event: MouseEvent, context: &dyn WindowOps) {
+        // The whip sees every event first, and keeps the clicks it uses
+        // from the tab bar, selection, bindings and the pane
+        if !self.whip_mouse_event(&mut event, context) {
+            self.mouse_event_impl_inner(event, context);
+        }
+        self.whip_after_mouse_event(context);
+    }
+
+    fn mouse_event_impl_inner(&mut self, event: MouseEvent, context: &dyn WindowOps) {
         log::trace!("{:?}", event);
         let pane = match self.get_active_pane_or_overlay() {
             Some(pane) => pane,
@@ -246,6 +255,7 @@ impl super::TermWindow {
 
     pub fn mouse_leave_impl(&mut self, context: &dyn WindowOps) {
         self.current_mouse_event = None;
+        self.whip_mouse_left();
         self.update_title();
         context.set_cursor(Some(CursorIcon::Default));
         context.invalidate();
@@ -398,7 +408,7 @@ impl super::TermWindow {
             }
             _ => {}
         }
-        context.set_cursor(Some(CursorIcon::Default));
+        self.set_pointer_shape(context, Some(CursorIcon::Default));
     }
 
     fn do_new_tab_button_click(&mut self, button: MousePress) {
@@ -536,7 +546,11 @@ impl super::TermWindow {
             },
             WMEK::Move => match item {
                 TabBarItem::None | TabBarItem::LeftStatus | TabBarItem::RightStatus => {
-                    context.set_window_drag_position(event.screen_coords);
+                    // While the whip is out a click here cracks it; marking
+                    // the spot as draggable would have the OS take the click
+                    if !self.whip_cursor.borrow().takes_clicks() {
+                        context.set_window_drag_position(event.screen_coords);
+                    }
                 }
                 TabBarItem::WindowButton(window::IntegratedTitleButton::Maximize) => {
                     let item = self.last_ui_item.clone().unwrap();
@@ -560,7 +574,7 @@ impl super::TermWindow {
             }
             _ => {}
         }
-        context.set_cursor(Some(CursorIcon::Default));
+        self.set_pointer_shape(context, Some(CursorIcon::Default));
     }
 
     pub fn mouse_event_above_scroll_thumb(
@@ -585,7 +599,7 @@ impl super::TermWindow {
             );
             context.invalidate();
         }
-        context.set_cursor(Some(CursorIcon::Default));
+        self.set_pointer_shape(context, Some(CursorIcon::Default));
     }
 
     pub fn mouse_event_below_scroll_thumb(
@@ -610,7 +624,7 @@ impl super::TermWindow {
             );
             context.invalidate();
         }
-        context.set_cursor(Some(CursorIcon::Default));
+        self.set_pointer_shape(context, Some(CursorIcon::Default));
     }
 
     pub fn mouse_event_scroll_thumb(
@@ -625,7 +639,7 @@ impl super::TermWindow {
             // self.scroll_drag_start = Some(from_top);
             self.dragging = Some((item, event));
         }
-        context.set_cursor(Some(CursorIcon::Default));
+        self.set_pointer_shape(context, Some(CursorIcon::Default));
     }
 
     pub fn mouse_event_split(
@@ -635,10 +649,13 @@ impl super::TermWindow {
         event: MouseEvent,
         context: &dyn WindowOps,
     ) {
-        context.set_cursor(Some(match &split.direction {
-            SplitDirection::Horizontal => CursorIcon::EwResize,
-            SplitDirection::Vertical => CursorIcon::NsResize,
-        }));
+        self.set_pointer_shape(
+            context,
+            Some(match &split.direction {
+                SplitDirection::Horizontal => CursorIcon::EwResize,
+                SplitDirection::Vertical => CursorIcon::NsResize,
+            }),
+        );
 
         if event.kind == WMEK::Press(MousePress::Left) {
             self.dragging.replace((item, event));
@@ -833,15 +850,18 @@ impl super::TermWindow {
             || event.coords.y < 0
             || event.coords.y as usize > self.dimensions.pixel_height;
 
-        context.set_cursor(Some(if self.current_highlight.is_some() {
-            // When hovering over a hyperlink, show an appropriate
-            // mouse cursor to give the cue that it is clickable
-            CursorIcon::Pointer
-        } else if pane.is_mouse_grabbed() || outside_window {
-            CursorIcon::Default
-        } else {
-            CursorIcon::Text
-        }));
+        self.set_pointer_shape(
+            context,
+            Some(if self.current_highlight.is_some() {
+                // When hovering over a hyperlink, show an appropriate
+                // mouse cursor to give the cue that it is clickable
+                CursorIcon::Pointer
+            } else if pane.is_mouse_grabbed() || outside_window {
+                CursorIcon::Default
+            } else {
+                CursorIcon::Text
+            }),
+        );
 
         let event_trigger_type = match &event.kind {
             WMEK::Press(press) => {

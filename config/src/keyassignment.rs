@@ -540,6 +540,7 @@ pub enum KeyAssignment {
     ToggleFullScreen,
     ToggleAlwaysOnTop,
     ToggleAlwaysOnBottom,
+    ToggleWhipCursor,
     SetWindowLevel(WindowLevel),
     CopyTo(ClipboardCopyDestination),
     CopyTextTo {

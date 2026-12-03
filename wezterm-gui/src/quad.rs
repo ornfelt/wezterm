@@ -16,7 +16,7 @@ pub const V_BOT_LEFT: usize = 2;
 pub const V_BOT_RIGHT: usize = 3;
 
 /// a regular monochrome text glyph
-const IS_GLYPH: f32 = 0.0;
+pub(crate) const IS_GLYPH: f32 = 0.0;
 /// a color emoji glyph
 const IS_COLOR_EMOJI: f32 = 1.0;
 /// a full color texture attached as the
@@ -27,6 +27,9 @@ const IS_BG_IMAGE: f32 = 2.0;
 const IS_SOLID_COLOR: f32 = 3.0;
 /// Grayscale poly quad for non-aa text render layers
 const IS_GRAY_SCALE: f32 = 4.0;
+/// like 0.0, for a glyph the whip cursor has turned or scaled: sampled
+/// smoothly so that its edges do not stair-step
+pub(crate) const IS_MOVED_GLYPH: f32 = 5.0;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -353,6 +356,33 @@ impl HeapQuadAllocator {
         for (layer_num, quads) in [(0, &self.layer0), (1, &self.layer1), (2, &self.layer2)] {
             for quad in quads {
                 other.extend_with(layer_num, &quad.to_vertices());
+            }
+        }
+        metrics::histogram!("quad_buffer_apply").record(start.elapsed());
+        Ok(())
+    }
+
+    /// Like `apply_to`, but `edit` gets to change the vertices of each layer's
+    /// quads, given the layer they are going to, on their way out. The stored quads are
+    /// left untouched, so a cached line can be distorted for a frame without
+    /// the distortion sticking. The vertices only keep their shape when they
+    /// land in a GPU allocator; a heap allocator flattens them back into an
+    /// axis aligned rect.
+    pub fn apply_to_with(
+        &self,
+        other: &mut TripleLayerQuadAllocator,
+        mut edit: impl FnMut(usize, &mut [[Vertex; VERTICES_PER_CELL]]),
+    ) -> anyhow::Result<()> {
+        let start = std::time::Instant::now();
+        let mut vertices = Vec::new();
+        for (layer_num, quads) in [(0, &self.layer0), (1, &self.layer1), (2, &self.layer2)] {
+            // A whole layer at a time, in the order the quads were allocated,
+            // so that the edit can see which quads belong together
+            vertices.clear();
+            vertices.extend(quads.iter().map(|quad| quad.to_vertices()));
+            edit(layer_num, &mut vertices);
+            for quad in &vertices {
+                other.extend_with(layer_num, quad);
             }
         }
         metrics::histogram!("quad_buffer_apply").record(start.elapsed());

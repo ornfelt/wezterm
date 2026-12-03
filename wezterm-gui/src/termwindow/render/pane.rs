@@ -4,11 +4,13 @@ use crate::quad::{
 };
 use crate::selection::SelectionRange;
 use crate::termwindow::box_model::*;
+use crate::termwindow::render::whip::{apply_line_quads, WhipLine};
 use crate::termwindow::render::{
     same_hyperlink, CursorProperties, LineQuadCacheKey, LineQuadCacheValue, LineToEleShapeCacheKey,
     RenderScreenLineParams,
 };
 use crate::termwindow::smearcursor::{CursorMotion, CursorRect};
+use crate::termwindow::whiphit::PaneFx;
 use crate::termwindow::{ScrollHit, UIItem, UIItemType};
 use ::window::bitmaps::TextureRect;
 use ::window::DeadKeyStatus;
@@ -359,11 +361,20 @@ impl crate::TermWindow {
                 window_is_transparent: bool,
                 layers: &'a mut TripleLayerQuadAllocator<'b>,
                 error: Option<anyhow::Error>,
+                /// What the whip's hits are doing to this pane's text
+                whip_fx: Option<PaneFx>,
+                half_window: (f32, f32),
             }
 
             let left_pixel_x = padding_left
                 + border.left.get() as f32
                 + (pos.left as f32 * self.render_metrics.cell_size.width as f32);
+
+            let whip_fx = self.whip_pane_fx(pane_id);
+            let half_window = (
+                self.dimensions.pixel_width as f32 / 2.,
+                self.dimensions.pixel_height as f32 / 2.,
+            );
 
             let mut render = LineRender {
                 term_window: self,
@@ -389,6 +400,8 @@ impl crate::TermWindow {
                 window_is_transparent,
                 layers,
                 error: None,
+                whip_fx,
+                half_window,
             };
 
             impl<'a, 'b> LineRender<'a, 'b> {
@@ -445,6 +458,12 @@ impl crate::TermWindow {
                         (None, None, false)
                     };
 
+                    let whip_line = WhipLine {
+                        row: stable_row,
+                        left_pixel_x: self.left_pixel_x,
+                        half_window: self.half_window,
+                    };
+
                     let shape_hash = self.term_window.shape_hash_for_line(line);
 
                     let quad_key = LineQuadCacheKey {
@@ -482,10 +501,13 @@ impl crate::TermWindow {
                             false
                         };
                         if !expired && !hover_changed {
-                            cached_quad
-                                .layers
-                                .apply_to(self.layers)
-                                .context("cached_quad.layers.apply_to")?;
+                            apply_line_quads(
+                                &cached_quad.layers,
+                                self.layers,
+                                self.whip_fx.as_ref(),
+                                &whip_line,
+                            )
+                            .context("cached_quad.layers.apply_to")?;
                             self.term_window.update_next_frame_time(cached_quad.expires);
                             return Ok(());
                         }
@@ -555,7 +577,7 @@ impl crate::TermWindow {
                     let expires = self.term_window.has_animation.borrow().as_ref().cloned();
                     self.term_window.update_next_frame_time(next_due);
 
-                    buf.apply_to(self.layers)
+                    apply_line_quads(&buf, self.layers, self.whip_fx.as_ref(), &whip_line)
                         .context("HeapQuadAllocator::apply_to")?;
 
                     let quad_value = LineQuadCacheValue {
