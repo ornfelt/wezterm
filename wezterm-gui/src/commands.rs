@@ -708,6 +708,14 @@ pub fn derive_command_from_key_assignment(action: &KeyAssignment) -> Option<Comm
             menubar: &[],
             icon: None,
         },
+        SwapWhipCursorSide => CommandDef {
+            brief: "Swap whip cursor side".into(),
+            doc: "Swaps the whip cursor's lash over to the other side of its handle".into(),
+            keys: vec![],
+            args: &[ArgType::ActiveWindow],
+            menubar: &[],
+            icon: None,
+        },
         SetWindowLevel(WindowLevel::AlwaysOnTop) => CommandDef {
             brief: "Always on Top".into(),
             doc: "Set the window level to be on top of other windows.".into(),

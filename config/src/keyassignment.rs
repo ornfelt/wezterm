@@ -541,6 +541,7 @@ pub enum KeyAssignment {
     ToggleAlwaysOnTop,
     ToggleAlwaysOnBottom,
     ToggleWhipCursor,
+    SwapWhipCursorSide,
     SetWindowLevel(WindowLevel),
     CopyTo(ClipboardCopyDestination),
     CopyTextTo {

@@ -19,7 +19,7 @@
 //! converted to a fixed physics rate here so the rope behaves the same whatever
 //! frame rate the window is drawn at.
 
-use config::WhipCursor;
+use config::{WhipCursor, WhipCursorSide};
 use std::f32::consts::PI;
 use std::time::Instant;
 
@@ -120,6 +120,10 @@ const MAX_QUEUED_STRIKES: u8 = 2;
 const STRIKE_ANGLES: [f32; 8] = [0.42, 0.2, 0.65, 0.0, 0.9, -0.25, -0.55, 1.2];
 /// Keep aim targets at least this far inside the window, in pixels at 96 dpi
 const AIM_MARGIN: f32 = 8.;
+/// Pushed over to the other side by the edge of the window, the whip goes back
+/// to its own side once that has this much room to spare, as a fraction of the
+/// whip length, so that it does not keep changing hands at the edge
+const SIDE_RETURN_SLACK: f32 = 0.15;
 /// How fast the aim turns towards a new direction, per second
 const AIM_SMOOTHING_PER_SECOND: f32 = 14.;
 
@@ -289,6 +293,12 @@ pub struct WhipCursorState {
     handle_angle: f32,
     /// +1 when the whip strikes to the right of the handle, -1 to the left
     side: f32,
+    /// The side the whip belongs on, and goes back to whenever the edge of
+    /// the window pushed it over: the configured side, until it is swapped
+    preferred_side: f32,
+    /// The configured side as last seen, so that changing it in the config
+    /// wins over an earlier swap
+    configured_side: f32,
     /// Unit vector from the handle to where a strike would land, eased
     aim_dir: (f32, f32),
     strike: Option<Strike>,
@@ -315,6 +325,7 @@ pub struct WhipCursorState {
 
 impl WhipCursorState {
     pub fn new() -> Self {
+        let side = side_sign(WhipCursorSide::default());
         Self {
             phase: Phase::Off,
             nodes: Vec::new(),
@@ -326,9 +337,11 @@ impl WhipCursorState {
             hidden: false,
             pointer_moved: false,
             pinned: (0., 0.),
-            handle_angle: BASE_TARGET_ANGLE,
-            side: 1.,
-            aim_dir: world_dir(STRIKE_ANGLES[0], 1.),
+            handle_angle: world_angle(BASE_TARGET_ANGLE, side),
+            side,
+            preferred_side: side,
+            configured_side: side,
+            aim_dir: world_dir(STRIKE_ANGLES[0], side),
             strike: None,
             queued_strikes: 0,
             sim_time: 0.,
@@ -366,6 +379,7 @@ impl WhipCursorState {
 
     /// Bring the whip out at the pointer, or drop it if it is already out
     pub fn toggle(&mut self, config: &WhipCursor, bounds: Bounds, now: Instant) {
+        self.sync_side(config);
         match self.phase {
             Phase::Off | Phase::Dropping => {
                 let at = self
@@ -373,6 +387,9 @@ impl WhipCursorState {
                     .unwrap_or((bounds.width / 2., bounds.height / 2.));
                 self.pointer = Some(at);
                 self.hidden = false;
+                // Out on its own side, whichever side the edge of the window
+                // pushed it to last time
+                self.side = self.preferred_side;
                 self.spawn(config, bounds, at);
                 self.last_advance = Some(now);
             }
@@ -389,6 +406,45 @@ impl WhipCursorState {
                     self.last_advance = Some(now);
                 }
             }
+        }
+    }
+
+    /// Swap the whip over to the other side of the handle from where it is
+    /// seen, and make that its own side: the side it comes out on, and goes
+    /// back to after the edge of the window pushed it over. Put away, it is
+    /// the side it will come out on that is swapped.
+    pub fn swap_side(&mut self, config: &WhipCursor) {
+        self.sync_side(config);
+        let shown = self.phase == Phase::Out && !self.hidden && !self.nodes.is_empty();
+        let from = if shown {
+            self.side
+        } else {
+            self.preferred_side
+        };
+        self.preferred_side = -from;
+        if shown {
+            if !self.is_animating() {
+                // Waking up from rest: do not replay the time spent resting
+                self.restart_clock();
+            }
+            // The aim and the handle swing over on the next frames, unless
+            // there is no room on that side; a strike under way finishes on
+            // the side it began on
+            self.side = -from;
+            self.still_for = 0.;
+            self.quiet_for = 0.;
+        }
+    }
+
+    /// Pick up a change of the configured side, which wins over an earlier swap
+    fn sync_side(&mut self, config: &WhipCursor) {
+        let configured = side_sign(config.side);
+        if configured != self.configured_side {
+            self.configured_side = configured;
+            self.preferred_side = configured;
+            // A whip that is out swings over to it
+            self.still_for = 0.;
+            self.quiet_for = 0.;
         }
     }
 
@@ -508,6 +564,7 @@ impl WhipCursorState {
     /// Run the simulation up to `now`, reporting any cracks and brushes
     pub fn advance(&mut self, config: &WhipCursor, bounds: Bounds, now: Instant) -> WhipEvents {
         let mut events = WhipEvents::default();
+        self.sync_side(config);
 
         let elapsed = self
             .last_advance
@@ -654,15 +711,20 @@ impl WhipCursorState {
     }
 
     /// Pick the side and direction to strike in for the pointer at `pointer`.
-    /// The current side is preferred, so the whip only swaps hands once it
-    /// runs out of room, not as soon as the other side has more.
+    /// The current side is kept while it has room, so the whip only swaps
+    /// hands once it runs out of room, not as soon as the other side has more.
+    /// Pushed off its own side, it goes back once there is room to spare there.
     fn choose_aim(&self, config: &WhipCursor, bounds: Bounds, pointer: (f32, f32)) -> (f32, f32) {
         let margin = AIM_MARGIN * bounds.scale();
-        let overshoot = |p: (f32, f32)| -> f32 {
-            let dx = (margin - p.0).max(0.) + (p.0 - (bounds.width - margin)).max(0.);
+        // How far `p` is outside the window, less `margin` all round and
+        // `slack` more on the left and right
+        let overshoot_by = |p: (f32, f32), slack: f32| -> f32 {
+            let (left, right) = (margin + slack, bounds.width - margin - slack);
+            let dx = (left - p.0).max(0.) + (p.0 - right).max(0.);
             let dy = (margin - p.1).max(0.) + (p.1 - (bounds.height - margin)).max(0.);
             dx + dy
         };
+        let overshoot = |p: (f32, f32)| overshoot_by(p, 0.);
         // With aim_at_pointer the target is the pointer and it is the handle
         // that has to fit; otherwise the handle is the pointer and the target
         // has to fit
@@ -681,9 +743,16 @@ impl WhipCursorState {
             }
         };
 
-        let mut best = (self.side, STRIKE_ANGLES[0]);
+        let slack = SIDE_RETURN_SLACK * self.total;
+        let back = self.side != self.preferred_side
+            && STRIKE_ANGLES
+                .iter()
+                .any(|&angle| overshoot_by(probe(self.preferred_side, angle), slack) <= 0.);
+        let first = if back { self.preferred_side } else { self.side };
+
+        let mut best = (first, STRIKE_ANGLES[0]);
         let mut best_overshoot = f32::INFINITY;
-        for side in [self.side, -self.side] {
+        for side in [first, -first] {
             for &angle in STRIKE_ANGLES.iter() {
                 let miss = overshoot(probe(side, angle));
                 if miss <= 0. {
@@ -1183,6 +1252,14 @@ fn layout_key(config: &WhipCursor, bounds: Bounds) -> (usize, f32, f32, bool) {
     )
 }
 
+/// A side of the handle as +1 for the right, -1 for the left
+fn side_sign(side: WhipCursorSide) -> f32 {
+    match side {
+        WhipCursorSide::Right => 1.,
+        WhipCursorSide::Left => -1.,
+    }
+}
+
 /// An angle in the whip's own frame, where positive x points away from the
 /// hand it is held in, as an angle on screen
 fn world_angle(local: f32, side: f32) -> f32 {
@@ -1347,8 +1424,9 @@ mod tests {
             hit,
             aim
         );
-        // To the right of and below the handle, a whip length away
-        assert!(hit.0 > 400. && hit.1 > 300.);
+        // To the left of (the default side) and below the handle, a whip
+        // length away
+        assert!(hit.0 < 400. && hit.1 > 300.);
         let reach = (hit.0 - 400.).hypot(hit.1 - 300.);
         assert!((reach - config.length).abs() < 1., "{}", reach);
     }
@@ -1393,13 +1471,13 @@ mod tests {
     }
 
     #[test]
-    fn the_whip_swaps_hands_near_the_right_edge() {
+    fn the_whip_swaps_hands_near_the_left_edge() {
         let config = WhipCursor::default();
-        let (mut state, mut now) = spawned(&config, (BOUNDS.width - 60., 300.));
+        let (mut state, mut now) = spawned(&config, (60., 300.));
         state.strike(&config, BOUNDS);
         let events = run(&mut state, &config, &mut now, 30);
         let hit = events.cracks.first().expect("cracked").pos;
-        assert!(hit.0 < BOUNDS.width - 60., "{:?}", hit);
+        assert!(hit.0 > 60., "{:?}", hit);
         assert!(hit.0 >= 0. && hit.0 <= BOUNDS.width && hit.1 >= 0. && hit.1 <= BOUNDS.height);
     }
 
@@ -1545,8 +1623,8 @@ mod tests {
         };
 
         // Clicking right after a move to the edge, before the aim caught up
-        let (mut state, mut now) = spawned(&config, (1000., 300.));
-        state.set_pointer(&config, BOUNDS, (1560., 300.));
+        let (mut state, mut now) = spawned(&config, (600., 300.));
+        state.set_pointer(&config, BOUNDS, (40., 300.));
         run(&mut state, &config, &mut now, 1);
         state.strike(&config, BOUNDS);
         let events = run(&mut state, &config, &mut now, 30);
@@ -1554,11 +1632,11 @@ mod tests {
         assert!(inside(&events.cracks[0]), "{:?}", events.cracks[0]);
 
         // Moving towards a corner during the strike, and queued strikes
-        let (mut state, mut now) = spawned(&config, (1000., 300.));
+        let (mut state, mut now) = spawned(&config, (600., 300.));
         state.strike(&config, BOUNDS);
         state.strike(&config, BOUNDS);
         run(&mut state, &config, &mut now, 2);
-        state.set_pointer(&config, BOUNDS, (1560., 900.));
+        state.set_pointer(&config, BOUNDS, (40., 900.));
         let events = run(&mut state, &config, &mut now, 60);
         assert_eq!(events.cracks.len(), 2);
         for crack in &events.cracks {
@@ -1743,6 +1821,136 @@ mod tests {
         state.strike(&config, BOUNDS);
         let strike = *state.strike.as_ref().expect("striking");
         assert!(strike.dir.0 * strike.side >= 0., "{:?}", strike);
+    }
+
+    /// Click, and where the strike landed
+    fn strike_hit(
+        state: &mut WhipCursorState,
+        config: &WhipCursor,
+        now: &mut Instant,
+    ) -> (f32, f32) {
+        state.strike(config, BOUNDS);
+        let events = run(state, config, now, 30);
+        events
+            .cracks
+            .iter()
+            .find(|c| c.kind == CrackKind::Strike)
+            .expect("cracked")
+            .pos
+    }
+
+    /// Whether the handle leans to the left of where it is held
+    fn handle_leans_left(state: &WhipCursorState) -> bool {
+        state.nodes[BASE_POSE_LINKS].x < state.nodes[0].x
+    }
+
+    #[test]
+    fn the_lash_is_on_the_left_by_default_and_on_the_right_if_configured() {
+        let config = WhipCursor::default();
+        let (mut state, mut now) = spawned(&config, (800., 300.));
+        assert!(handle_leans_left(&state));
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 < 800. && hit.1 > 300., "{:?}", hit);
+
+        let config = WhipCursor {
+            side: WhipCursorSide::Right,
+            ..WhipCursor::default()
+        };
+        let (mut state, mut now) = spawned(&config, (800., 300.));
+        assert!(!handle_leans_left(&state));
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 > 800. && hit.1 > 300., "{:?}", hit);
+    }
+
+    #[test]
+    fn a_swap_strikes_the_other_way_and_is_kept() {
+        let config = WhipCursor::default();
+        let (mut state, mut now) = spawned(&config, (800., 400.));
+        run(&mut state, &config, &mut now, 300);
+        assert!(!state.is_animating());
+        assert!(handle_leans_left(&state));
+
+        state.swap_side(&config);
+        assert!(state.is_animating(), "a swap at rest is not shown");
+        run(&mut state, &config, &mut now, 60);
+        assert!(!handle_leans_left(&state));
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 > 800., "{:?}", hit);
+
+        // Put away and brought out again, it is still on the right
+        state.toggle(&config, BOUNDS, now);
+        run(&mut state, &config, &mut now, 300);
+        assert!(!state.is_out());
+        state.toggle(&config, BOUNDS, now);
+        run(&mut state, &config, &mut now, 120);
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 > 800., "{:?}", hit);
+
+        // Swapped again, it is back on the left
+        state.swap_side(&config);
+        run(&mut state, &config, &mut now, 60);
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 < 800., "{:?}", hit);
+    }
+
+    #[test]
+    fn a_swap_while_the_whip_is_put_away_is_the_side_it_comes_out_on() {
+        let config = WhipCursor::default();
+        let mut state = WhipCursorState::new();
+        let mut now = Instant::now();
+        state.swap_side(&config);
+        state.set_pointer(&config, BOUNDS, (800., 400.));
+        state.toggle(&config, BOUNDS, now);
+        run(&mut state, &config, &mut now, 120);
+        assert!(!handle_leans_left(&state));
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 > 800., "{:?}", hit);
+    }
+
+    #[test]
+    fn pushed_over_by_the_window_edge_the_whip_goes_back_once_there_is_room() {
+        let config = WhipCursor::default();
+        let (mut state, mut now) = spawned(&config, (60., 300.));
+        assert_eq!(state.side, 1.);
+        // Its own side has room again here, but none to spare, so it stays
+        // put rather than changing hands back and forth at the edge
+        state.set_pointer(&config, BOUNDS, (130., 300.));
+        run(&mut state, &config, &mut now, 30);
+        assert_eq!(state.side, 1.);
+        state.set_pointer(&config, BOUNDS, (600., 300.));
+        run(&mut state, &config, &mut now, 30);
+        assert_eq!(state.side, -1.);
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 < 600., "{:?}", hit);
+    }
+
+    #[test]
+    fn a_swap_with_no_room_on_the_other_side_waits_for_some() {
+        let config = WhipCursor::default();
+        let (mut state, mut now) = spawned(&config, (BOUNDS.width - 60., 300.));
+        assert_eq!(state.side, -1.);
+        state.swap_side(&config);
+        run(&mut state, &config, &mut now, 30);
+        assert_eq!(state.side, -1., "the strike would leave the window");
+        state.set_pointer(&config, BOUNDS, (800., 300.));
+        run(&mut state, &config, &mut now, 30);
+        assert_eq!(state.side, 1.);
+    }
+
+    #[test]
+    fn changing_the_configured_side_moves_a_whip_that_is_out() {
+        let mut config = WhipCursor::default();
+        let (mut state, mut now) = spawned(&config, (800., 400.));
+        run(&mut state, &config, &mut now, 300);
+        assert!(!state.is_animating());
+        config.side = WhipCursorSide::Right;
+        // A config reload repaints the window
+        run(&mut state, &config, &mut now, 1);
+        assert!(state.is_animating());
+        run(&mut state, &config, &mut now, 60);
+        assert!(!handle_leans_left(&state));
+        let hit = strike_hit(&mut state, &config, &mut now);
+        assert!(hit.0 > 800., "{:?}", hit);
     }
 
     #[test]

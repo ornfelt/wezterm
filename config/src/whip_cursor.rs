@@ -152,6 +152,14 @@ fn default_stack_window_ms() -> u64 {
     DEFAULT_STACK_WINDOW_MS
 }
 
+/// Which side of the handle the lash hangs and strikes to
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, FromDynamic, ToDynamic)]
+pub enum WhipCursorSide {
+    #[default]
+    Left,
+    Right,
+}
+
 /// An OpenWhip style whip that hangs from the mouse pointer. It is toggled on
 /// and off with the `ToggleWhipCursor` key assignment and is never shown until
 /// then; these options only shape how it looks and behaves once it is out.
@@ -215,6 +223,18 @@ pub struct WhipCursor {
     /// its place. Ignored with `aim_at_pointer`, which needs the pointer to aim.
     #[dynamic(default = "crate::default_true")]
     pub hide_mouse_pointer: bool,
+
+    /// Which side of the handle the lash hangs and strikes to. Near the edge
+    /// of the window the whip still goes over to the other side, so that a
+    /// strike stays on screen, and comes back once there is room again.
+    #[dynamic(default)]
+    pub side: WhipCursorSide,
+
+    /// While the whip is out, a right click swaps it over to the other side of
+    /// the handle, as the SwapWhipCursorSide key assignment does, instead of
+    /// being passed on
+    #[dynamic(default = "crate::default_true")]
+    pub right_click_swaps_side: bool,
 
     /// Gravity in OpenWhip's units: pixels per frame squared at 60 frames per
     /// second and 96 dpi
@@ -310,6 +330,8 @@ impl Default for WhipCursor {
             show_aim: true,
             aim_at_pointer: false,
             hide_mouse_pointer: true,
+            side: WhipCursorSide::default(),
+            right_click_swaps_side: true,
             gravity: default_gravity(),
             damping: default_damping(),
             stiffness_iterations: default_stiffness_iterations(),

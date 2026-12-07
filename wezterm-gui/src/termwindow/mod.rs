@@ -419,8 +419,9 @@ pub struct TermWindow {
     /// The time the whip was last advanced to; every paint pass of a frame
     /// draws the whip and its hits as of this time
     whip_frame: Option<Instant>,
-    /// The whip took the last left press, so it takes the release too
-    whip_swallowed_left: bool,
+    /// The buttons whose last press the whip took, so it takes their release
+    /// (and the drags in between) too
+    whip_swallowed: MouseButtons,
     last_scroll_info: RenderableDimensions,
 
     tab_state: RefCell<HashMap<TabId, TabState>>,
@@ -744,7 +745,7 @@ impl TermWindow {
             whip_cursor: RefCell::new(WhipCursorState::new()),
             whip_hits: RefCell::new(HitField::new()),
             whip_frame: None,
-            whip_swallowed_left: false,
+            whip_swallowed: MouseButtons::NONE,
             last_scroll_info: RenderableDimensions::default(),
             tab_state: RefCell::new(HashMap::new()),
             pane_state: RefCell::new(HashMap::new()),
@@ -2800,6 +2801,7 @@ impl TermWindow {
             ShowTabNavigator => self.show_tab_navigator(),
             ShowDebugOverlay => self.show_debug_overlay(),
             ToggleWhipCursor => self.toggle_whip_cursor(),
+            SwapWhipCursorSide => self.swap_whip_cursor_side(),
             ShowLauncher => self.show_launcher(),
             ShowLauncherArgs(args) => {
                 let title = args.title.clone().unwrap_or("Launcher".to_string());

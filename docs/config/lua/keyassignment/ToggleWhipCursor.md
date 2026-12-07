@@ -22,4 +22,5 @@ if wezterm.has_whip_cursor then
 end
 ```
 
-See also: [whip_cursor](../config/whip_cursor.md).
+See also: [whip_cursor](../config/whip_cursor.md),
+[SwapWhipCursorSide](SwapWhipCursorSide.md).

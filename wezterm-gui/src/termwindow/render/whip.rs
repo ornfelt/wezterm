@@ -152,27 +152,42 @@ impl crate::TermWindow {
         match event.kind {
             MouseEventKind::Press(MousePress::Left) if takes_clicks => {
                 self.whip_cursor.borrow_mut().strike(&config, bounds);
-                self.whip_swallowed_left = true;
+                self.whip_swallowed.insert(MouseButtons::LEFT);
                 context.invalidate();
                 return true;
             }
-            MouseEventKind::Press(MousePress::Left) => {
+            MouseEventKind::Press(MousePress::Right)
+                if takes_clicks && config.right_click_swaps_side =>
+            {
+                self.whip_cursor.borrow_mut().swap_side(&config);
+                self.whip_swallowed.insert(MouseButtons::RIGHT);
+                context.invalidate();
+                return true;
+            }
+            MouseEventKind::Press(press) => {
                 // A press the terminal gets: whatever release comes next is
                 // the terminal's too
-                self.whip_swallowed_left = false;
+                self.whip_swallowed.remove(button_of(press));
             }
-            MouseEventKind::Release(MousePress::Left) if self.whip_swallowed_left => {
-                self.whip_swallowed_left = false;
+            MouseEventKind::Release(press) if self.whip_swallowed.contains(button_of(press)) => {
+                self.whip_swallowed.remove(button_of(press));
                 return true;
             }
             _ => {}
         }
 
-        if self.whip_swallowed_left {
-            // The press never reached the terminal, so neither may the drag
-            event.mouse_buttons.remove(MouseButtons::LEFT);
-        }
+        // Presses that never reached the terminal, so neither may their drags
+        event.mouse_buttons.remove(self.whip_swallowed);
         false
+    }
+
+    /// The SwapWhipCursorSide key assignment
+    pub fn swap_whip_cursor_side(&mut self) {
+        let config = self.config.whip_cursor.clone();
+        self.whip_cursor.borrow_mut().swap_side(&config);
+        if let Some(window) = self.window.as_ref() {
+            window.invalidate();
+        }
     }
 
     /// Called after every mouse event: hide the pointer while the whip stands
@@ -379,6 +394,14 @@ impl crate::TermWindow {
         push(ROPE_SUB_LAYER, &rope);
         push(EFFECT_SUB_LAYER, &effects);
         Ok(())
+    }
+}
+
+fn button_of(press: MousePress) -> MouseButtons {
+    match press {
+        MousePress::Left => MouseButtons::LEFT,
+        MousePress::Right => MouseButtons::RIGHT,
+        MousePress::Middle => MouseButtons::MIDDLE,
     }
 }
 

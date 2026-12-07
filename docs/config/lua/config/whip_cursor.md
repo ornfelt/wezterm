@@ -25,8 +25,13 @@ has no default binding. Press it again and the whip falls away. While it is out:
   in; that is also where it first appears when you bring it out with the
   pointer elsewhere;
 * a left click cracks it: the whip winds up and lashes out, and the crack lands
-  on the small aim marker a whip length away from the handle. Near the edge of
-  the window the whip switches hands so the strike stays on screen;
+  on the small aim marker a whip length away from the handle. The lash hangs
+  and strikes to the left of the handle, or to the right with
+  `side = 'Right'`. Near the edge of the window the whip switches hands so the
+  strike stays on screen, and switches back once there is room again;
+* a right click swaps the lash over to the other side of the handle, and keeps
+  it there, as the [SwapWhipCursorSide](../keyassignment/SwapWhipCursorSide.md)
+  key assignment does;
 * flicking the mouse fast enough cracks it as well, wherever the tip is.
 
 The whip is per window: bringing it out in one window leaves the others alone.
@@ -43,9 +48,10 @@ red) and from the third level on the whole area shakes.
 All of this is drawn by wezterm alone. Nothing is sent to the pane: the program
 running in it, be it a shell, tmux, vim or Claude Code, never sees the clicks
 the whip takes or the text moving about, and works the same in every pane and
-in the scrollback. The left clicks the whip takes are not passed on to wezterm's
-own mouse handling either, so selecting text with the mouse waits until the whip
-is put away; the other buttons and the wheel work as usual.
+in the scrollback. The left and right clicks the whip takes are not passed on to
+wezterm's own mouse handling either, so selecting text with the mouse waits
+until the whip is put away; the middle button and the wheel work as usual, and
+so does the right button with `right_click_swaps_side = false`.
 
 ## Options
 
@@ -81,6 +87,14 @@ Sizes are in pixels at 96 dpi and scale with the window's dpi.
   pointer to aim with. On macOS the pointer can only be hidden until the mouse
   next moves, so there it keeps showing up as you move the whip. Defaults to
   `true`.
+* `side` - which side of the handle the lash hangs and strikes to, `'Right'` or
+  `'Left'`. Near the edge of the window the whip still goes over to the other
+  side for as long as the strike would not fit. A right click or
+  [SwapWhipCursorSide](../keyassignment/SwapWhipCursorSide.md) swaps it until
+  wezterm is restarted or this option is changed. Defaults to `'Left'`.
+* `right_click_swaps_side` - a right click while the whip is out swaps it over
+  to the other side of the handle, instead of being passed on as usual.
+  Defaults to `true`.
 * `gravity` - gravity in OpenWhip's units, pixels per frame squared at 60 frames
   per second. Defaults to `1.2`.
 * `damping` - fraction of its velocity the rope keeps per 60 fps frame, `0` to
@@ -147,6 +161,14 @@ if wezterm.has_whip_cursor then
     key = 'w',
     mods = 'CTRL|SHIFT|ALT',
     action = wezterm.action.ToggleWhipCursor,
+  })
+end
+-- Added later than the rest of the whip, so it has a guard of its own
+if wezterm.has_action 'SwapWhipCursorSide' then
+  table.insert(config.keys, {
+    key = 'q',
+    mods = 'CTRL|SHIFT|ALT',
+    action = wezterm.action.SwapWhipCursorSide,
   })
 end
 ```
