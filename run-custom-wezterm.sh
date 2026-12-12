@@ -16,7 +16,7 @@
 # ./run-custom-wezterm.sh --path ~/src/wezterm
 #
 # open the new window in a specific directory:
-# ./run-custom-wezterm.sh --cwd ~/Code2
+# ./run-custom-wezterm.sh --cwd ~/dev
 #
 # try a throwaway config instead of the real one:
 # ./run-custom-wezterm.sh --config /tmp/smear-test.lua
@@ -76,7 +76,7 @@ USAGE
     printf '  ./%s                        run the custom build\n' "$SCRIPT_NAME"
     printf '  ./%s --build                build release, then run\n' "$SCRIPT_NAME"
     printf '  ./%s ~/src/wezterm          use another checkout\n' "$SCRIPT_NAME"
-    printf '  ./%s --cwd ~/Code2          start the new window there\n' "$SCRIPT_NAME"
+    printf '  ./%s --cwd ~/dev          start the new window there\n' "$SCRIPT_NAME"
     printf '  ./%s --config /tmp/smear-test.lua\n' "$SCRIPT_NAME"
     printf '  ./%s --build --show-cmd     print, do not execute\n' "$SCRIPT_NAME"
     echo

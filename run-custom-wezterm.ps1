@@ -18,7 +18,7 @@
 # .\run-custom-wezterm.ps1 -Path C:\src\wezterm
 #
 # open the new window in a specific directory:
-# .\run-custom-wezterm.ps1 -Cwd C:\Users\jonas\Code2
+# .\run-custom-wezterm.ps1 -Cwd C:\Users\jonas\dev
 #
 # try a throwaway config instead of the real one:
 # .\run-custom-wezterm.ps1 -Config C:\temp\smear-test.lua
@@ -93,7 +93,7 @@ function Show-Help {
     Write-Host '  .\run-custom-wezterm.ps1 -Build                 build release, then run'
     Write-Host '  .\run-custom-wezterm.ps1 -Build -NoRun          rebuild only'
     Write-Host '  .\run-custom-wezterm.ps1 C:\src\wezterm         use another checkout'
-    Write-Host '  .\run-custom-wezterm.ps1 -Cwd C:\Users\jonas\Code2'
+    Write-Host '  .\run-custom-wezterm.ps1 -Cwd C:\Users\jonas\dev'
     Write-Host '  .\run-custom-wezterm.ps1 -Config C:\temp\smear-test.lua'
     Write-Host '  .\run-custom-wezterm.ps1 -Build -ShowCmd        print, do not execute'
     Write-Host ''
