@@ -1455,6 +1455,7 @@ fn progress_cleared_on_full_reset() {
     let alerts = alerts.lock().unwrap();
     assert!(
         alerts.contains(&Alert::Progress(Progress::None)),
-        "reset should report cleared progress, got {alerts:?}"
+        "reset should report cleared progress, got {:?}",
+        alerts
     );
 }
