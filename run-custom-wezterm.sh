@@ -11,6 +11,9 @@
 # build release first, then run:
 # ./run-custom-wezterm.sh --build
 #
+# rebuild only, without launching a window:
+# ./run-custom-wezterm.sh --build --no-run
+#
 # run a checkout in another directory (positional or named):
 # ./run-custom-wezterm.sh ~/src/wezterm
 # ./run-custom-wezterm.sh --path ~/src/wezterm
@@ -35,6 +38,7 @@ SCRIPT_NAME="$(basename -- "${BASH_SOURCE[0]}")"
 
 REPO_PATH="$SCRIPT_DIR"   # checkout to build/run; defaults to this script's dir
 BUILD=0                   # run `cargo build --release` before launching
+NO_RUN=0                  # build only; don't launch a window afterwards
 CONFIG=""                 # config file passed through to wezterm; default is
                           # wezterm's own lookup, which finds the same
                           # ~/.wezterm.lua the installed wezterm uses
@@ -65,6 +69,7 @@ USAGE
     printf '                        (default: %s)\n' "$SCRIPT_DIR"
     cat <<'USAGE'
   --build               run cargo build --release before launching
+  --no-run              build only; do not launch a window afterwards
   --config <file>       config file to pass to wezterm
                         (default: wezterm's own lookup, ~/.wezterm.lua)
   --cwd <dir>           directory the new window starts in
@@ -75,6 +80,7 @@ USAGE
     color_info 'Examples:'
     printf '  ./%s                        run the custom build\n' "$SCRIPT_NAME"
     printf '  ./%s --build                build release, then run\n' "$SCRIPT_NAME"
+    printf '  ./%s --build --no-run       rebuild only\n' "$SCRIPT_NAME"
     printf '  ./%s ~/src/wezterm          use another checkout\n' "$SCRIPT_NAME"
     printf '  ./%s --cwd ~/dev          start the new window there\n' "$SCRIPT_NAME"
     printf '  ./%s --config /tmp/smear-test.lua\n' "$SCRIPT_NAME"
@@ -99,6 +105,7 @@ while [ $# -gt 0 ]; do
     case "$(printf '%s' "$arg" | tr '[:upper:]' '[:lower:]')" in
         --path)     REPO_PATH="$2"; shift 2 ;;
         --build)    BUILD=1; shift ;;
+        --no-run)   NO_RUN=1; shift ;;
         --config)   CONFIG="$2"; shift 2 ;;
         --cwd)      CWD="$2"; shift 2 ;;
         --show-cmd) SHOW_CMD=1; shift ;;
@@ -203,6 +210,7 @@ wezterm_args+=(start)
 if [ "$SHOW_CMD" -eq 1 ]; then
     origin="# equivalent of: ./$SCRIPT_NAME"
     [ "$BUILD" -eq 1 ] && origin+=" --build"
+    [ "$NO_RUN" -eq 1 ] && origin+=" --no-run"
     [ -n "$CONFIG" ] && origin+=" --config $CONFIG"
     [ -n "$CWD" ] && origin+=" --cwd $CWD"
     color_info_alt "$origin"
@@ -213,9 +221,11 @@ if [ "$SHOW_CMD" -eq 1 ]; then
         fi
         printf 'cargo build --release --manifest-path "%s/Cargo.toml" -p wezterm-gui -p wezterm\n' "$REPO_PATH"
     fi
-    printf '"%s"' "$EXE_PATH"
-    printf ' "%s"' "${wezterm_args[@]}"
-    printf '\n'
+    if [ "$NO_RUN" -eq 0 ]; then
+        printf '"%s"' "$EXE_PATH"
+        printf ' "%s"' "${wezterm_args[@]}"
+        printf '\n'
+    fi
     exit 0
 fi
 
@@ -225,13 +235,18 @@ if [ "$BUILD" -eq 1 ]; then
         color_info_alt "devpc detected (machine name: $MACHINE_NAME); setting CARGO_HTTP_CHECK_REVOKE=false for this build."
         export CARGO_HTTP_CHECK_REVOKE=false
     fi
-    if ! cargo build --release --manifest-path "$REPO_PATH/Cargo.toml" -p wezterm-gui -p wezterm; then
-        status=$?
+    cargo build --release --manifest-path "$REPO_PATH/Cargo.toml" -p wezterm-gui -p wezterm
+    status=$?
+    if [ "$status" -ne 0 ]; then
         color_err "cargo build failed with exit code $status"
         color_warn "If system libraries are missing, run: $REPO_PATH/get-deps"
         exit $status
     fi
     color_ok 'Build finished.'
+    if [ "$NO_RUN" -eq 1 ]; then
+        color_info 'Not launching (--no-run). Restart any open custom window to pick this build up.'
+        exit 0
+    fi
 fi
 
 if ! is_exe "$EXE_PATH"; then

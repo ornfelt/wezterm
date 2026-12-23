@@ -128,6 +128,9 @@ $StrawberryBinDirs = @(
 # need CARGO_HTTP_CHECK_REVOKE=false. `-like` is case-insensitive.
 $IsDevPc = [bool]($env:COMPUTERNAME -like '*devpc*')
 
+# Windows PowerShell leaves $PSScriptRoot empty in the param default when the
+# script is started with powershell -File
+if (-not $RepoPath) { $RepoPath = $PSScriptRoot }
 $RepoPath = [System.IO.Path]::GetFullPath($RepoPath)
 
 # cargo builds into <target dir>\release (or \debug). The target dir is
@@ -189,8 +192,17 @@ if ($Build) {
 }
 # Windows refuses to overwrite a running exe, so a rebuild while a custom
 # wezterm window is open fails at the link step. Renaming it aside is allowed
-# even while it runs, and the leftover is cleaned up on the next build.
-$LockedExePath = Join-Path (Split-Path $ExePath -Parent) 'wezterm-gui.locked-old.exe'
+# even while it runs, and the leftover is cleaned up by a later build. The name
+# has this run's time: a window left open since an earlier rebuild still holds
+# the exe that rebuild renamed.
+$ExeDir = Split-Path $ExePath -Parent
+$LockedExePath = Join-Path $ExeDir "wezterm-gui.$(Get-Date -Format 'yyyyMMdd-HHmmss').locked-old.exe"
+$LockedExeFilter = 'wezterm-gui*.locked-old.exe'
+
+# A failed build leaves no new binary: put the one renamed aside back
+function Restore-LockedExe {
+    if ((Test-Path $LockedExePath) -and -not (Test-Path $ExePath)) { Rename-Item $LockedExePath (Split-Path $ExePath -Leaf) }
+}
 
 $weztermArgs = @('start')
 if ($Cwd) { $weztermArgs += @('--cwd', $Cwd) }
@@ -208,7 +220,7 @@ if ($ShowCmd) {
     if ($Cwd) { $origin += " -Cwd $Cwd" }
     Write-InfoAlt $origin
     if ($Build) {
-        Write-Host ('Remove-Item "{0}" -Force -ErrorAction SilentlyContinue' -f $LockedExePath)
+        Write-Host ('Get-ChildItem "{0}" -Filter "{1}" | Remove-Item -Force -ErrorAction SilentlyContinue' -f $ExeDir, $LockedExeFilter)
         Write-Host ('if (Get-Process wezterm-gui -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq "{0}" }}) {{ Rename-Item "{0}" "{1}" }}' -f $ExePath, (Split-Path $LockedExePath -Leaf))
         Write-Host ('$env:PATH = "{0};" + $env:PATH' -f ($StrawberryBinDirs -join ';'))
         if ($IsDevPc) {
@@ -232,10 +244,9 @@ if ($Build) {
             Write-Warn 'Install it with: winget install StrawberryPerl.StrawberryPerl'
         }
     }
-    # Drop last build's leftover, now that whatever was using it has exited
-    if (Test-Path $LockedExePath) {
-        try { Remove-Item $LockedExePath -Force -ErrorAction Stop } catch {}
-    }
+    # Drop earlier builds' leftovers, unless a window is still using them
+    Get-ChildItem -LiteralPath $ExeDir -Filter $LockedExeFilter -ErrorAction SilentlyContinue |
+        ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch {} }
     # Get a running custom wezterm out of the linker's way
     $running = @(Get-Process wezterm-gui -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $ExePath })
@@ -255,6 +266,7 @@ if ($Build) {
     }
     cargo build --release --manifest-path (Join-Path $RepoPath 'Cargo.toml') -p wezterm-gui -p wezterm
     if ($LASTEXITCODE -ne 0) {
+        Restore-LockedExe
         Write-Err "cargo build failed with exit code $LASTEXITCODE"
         exit $LASTEXITCODE
     }
