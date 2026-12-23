@@ -4,7 +4,7 @@
 #
 # Usage examples:
 #
-# run the custom build (uses the same ~/.wezterm.lua as the installed wezterm):
+# run the custom build (uses the same config file as the installed wezterm):
 # .\run-custom-wezterm.ps1
 #
 # build release first, then run:
@@ -42,7 +42,7 @@ param(
     [switch]$NoRun,
 
     # Config file to pass through to wezterm; default is wezterm's own lookup,
-    # which finds the same ~/.wezterm.lua the installed wezterm uses
+    # which finds the same config file the installed wezterm uses
     [string]$Config,
 
     # Directory the new window should start in
@@ -83,7 +83,7 @@ function Show-Help {
     Write-Host '  -Build            run cargo build --release before launching'
     Write-Host '  -NoRun            build only; do not launch a window afterwards'
     Write-Host '  -Config <file>    config file to pass to wezterm'
-    Write-Host '                    (default: wezterm''s own lookup, ~\.wezterm.lua)'
+    Write-Host '                    (default: wezterm''s own lookup)'
     Write-Host '  -Cwd <dir>        directory the new window should start in'
     Write-Host '  -ShowCmd          print the equivalent commands instead of running them'
     Write-Host '  -Help, -h, help   show this help'

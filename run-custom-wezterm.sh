@@ -5,7 +5,7 @@
 #
 # Usage examples:
 #
-# run the custom build (uses the same ~/.wezterm.lua as the installed wezterm):
+# run the custom build (uses the same config file as the installed wezterm):
 # ./run-custom-wezterm.sh
 #
 # build release first, then run:
@@ -41,7 +41,7 @@ BUILD=0                   # run `cargo build --release` before launching
 NO_RUN=0                  # build only; don't launch a window afterwards
 CONFIG=""                 # config file passed through to wezterm; default is
                           # wezterm's own lookup, which finds the same
-                          # ~/.wezterm.lua the installed wezterm uses
+                          # config file the installed wezterm uses
 CWD=""                    # directory the new window should start in
 SHOW_CMD=0                # print the commands this run would execute instead
 
@@ -71,7 +71,7 @@ USAGE
   --build               run cargo build --release before launching
   --no-run              build only; do not launch a window afterwards
   --config <file>       config file to pass to wezterm
-                        (default: wezterm's own lookup, ~/.wezterm.lua)
+                        (default: wezterm's own lookup, ~/.config/wezterm/wezterm.lua)
   --cwd <dir>           directory the new window starts in
   --show-cmd            print the equivalent commands instead of running them
   -h, --help, help      show this help
